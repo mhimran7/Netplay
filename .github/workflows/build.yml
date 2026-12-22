@@ -40,6 +40,9 @@ jobs:
           echo "Extracting $ZIP" | tee -a build.log
           mkdir -p _src
           unzip -q "$ZIP" -d _src
+          # A zip packed with 600 directory modes makes every later step
+          # fail with EACCES on lstat; normalize permissions after unzip.
+          chmod -R u+rwX,go+rX _src
           if [ ! -f _src/settings.gradle.kts ]; then
             echo "::error::ZIP root does not contain settings.gradle.kts."
             exit 1
