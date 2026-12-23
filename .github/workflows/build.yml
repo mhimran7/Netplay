@@ -48,6 +48,21 @@ jobs:
             exit 1
           fi
 
+      # Cloud login/backup is optional at build time: if
+      # google-services.json sits at the repository root (next
+      # to the ZIP), copy it into the app so login + cloud
+      # backup turn on. Without it the app builds offline with
+      # a "cloud not set up yet" login screen. See
+      # FIREBASE-SETUP.md in the project ZIP.
+      - name: Copy google-services.json if present
+        run: |
+          if [ -f google-services.json ]; then
+            cp google-services.json _src/app/google-services.json
+            echo "google-services.json found at repository root; Firebase enabled" | tee -a build.log
+          else
+            echo "No google-services.json at repository root; Firebase disabled, app runs offline until cloud setup" | tee -a build.log
+          fi
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -104,6 +119,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+
+      # Fixed debug signing key (debug.p12 in the project):
+      # print its SHA-1 so it can be pasted into Firebase
+      # (needed for Google sign-in). Same every build.
+      - name: Print signing SHA-1 for Firebase
+        run: |
+          SHA1=$(keytool -list -v -keystore _src/debug.p12 -storepass android -alias androiddebugkey 2>/dev/null | grep -E "SHA1:" | head -1 | sed 's/.*SHA1: *//')
+          echo "WiStream DEBUG SHA-1 (for Firebase): $SHA1" | tee -a build.log
 
       - name: Build debug APK and run unit tests
         working-directory: _src
