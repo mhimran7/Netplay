@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "256502479234",
+    "project_id": "wistream",
+    "storage_bucket": "wistream.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:256502479234:android:9c8bf77eaf69857354379b",
+        "android_client_info": {
+          "package_name": "com.wistream.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "256502479234-v1u73vne1t482qml3n5r2g61gr1ndfm9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.wistream.app",
+            "certificate_hash": "ae30ad0c1d374a0a4a2378ab176fbaeb6bab8ad0"
+          }
+        },
+        {
+          "client_id": "256502479234-e24ek1ii26a5fpranfntomcc5albdnak.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDsSHbd--kv9Es2vIAnIgfomXlxAct5qHY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "256502479234-e24ek1ii26a5fpranfntomcc5albdnak.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
