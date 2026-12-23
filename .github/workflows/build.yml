@@ -16,7 +16,7 @@ jobs:
       - name: Start build log
         run: |
           {
-            echo "NetPlay build log"
+            echo "WiStream build log"
             echo "Date (UTC): $(date -u '+%Y-%m-%d %H:%M:%S')"
             echo "Repository: $GITHUB_REPOSITORY"
             echo "Commit: $GITHUB_SHA"
@@ -26,10 +26,10 @@ jobs:
 
       - name: Extract project ZIP
         run: |
-          # Prefer the exact NetPlay.zip so duplicate downloads like
-          # "NetPlay (2).zip" in the repo cannot shadow the real one.
-          if [ -f "NetPlay.zip" ]; then
-            ZIP="NetPlay.zip"
+          # Prefer the exact WiStream.zip so duplicate downloads like
+          # "WiStream (2).zip" in the repo cannot shadow the real one.
+          if [ -f "WiStream.zip" ]; then
+            ZIP="WiStream.zip"
           else
             ZIP=$(ls -t *.zip 2>/dev/null | head -1)
           fi
