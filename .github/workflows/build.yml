@@ -106,12 +106,15 @@ jobs:
           MISSING=""
           [ -d "$SDK_ROOT/platforms/android-35" ] || MISSING="$MISSING platforms;android-35"
           [ -d "$SDK_ROOT/build-tools/35.0.0" ] || MISSING="$MISSING build-tools;35.0.0"
+          # NDK + CMake build the minimal FFmpeg legacy decoder.
+          [ -d "$SDK_ROOT/ndk/27.1.12297006" ] || MISSING="$MISSING ndk;27.1.12297006"
+          [ -d "$SDK_ROOT/cmake/3.22.1" ] || MISSING="$MISSING cmake;3.22.1"
           if [ -n "$MISSING" ]; then
             echo "Installing missing SDK packages:$MISSING" | tee -a build.log
             set -o pipefail
             timeout 600 bash -c "yes | '$SDKMANAGER' --sdk_root='$SDK_ROOT' $MISSING" 2>&1 | tee -a build.log
           else
-            echo "SDK platform 35 and build-tools 35.0.0 already installed; skipping download." | tee -a build.log
+            echo "SDK platform/build-tools/NDK/CMake already installed; skipping download." | tee -a build.log
           fi
           echo "sdk.dir=$SDK_ROOT" > _src/local.properties
 
@@ -127,6 +130,22 @@ jobs:
         run: |
           SHA1=$(keytool -list -v -keystore _src/debug.p12 -storepass android -alias androiddebugkey 2>/dev/null | grep -E "SHA1:" | head -1 | sed 's/.*SHA1: *//')
           echo "WiStream DEBUG SHA-1 (for Firebase): $SHA1" | tee -a build.log
+
+      # Minimal FFmpeg (legacy decoders only) for old
+      # MPEG-4/DivX-era files; cached between builds.
+      - name: Cache minimal FFmpeg legacy build
+        uses: actions/cache@v4
+        with:
+          path: _src/app/src/main/cpp/ffmpeg
+          key: ffmpeg-legacy-7.1.1-ndk27.1.12297006-${{ hashFiles('_src/tools/build_ffmpeg_legacy.sh') }}
+
+      - name: Build minimal FFmpeg legacy decoder
+        working-directory: _src
+        run: |
+          set -o pipefail
+          chmod +x tools/build_ffmpeg_legacy.sh
+          ./tools/build_ffmpeg_legacy.sh 2>&1 | tee -a ../build.log
+          ls -lh app/src/main/cpp/ffmpeg/*/lib/*.a | tee -a ../build.log
 
       - name: Build debug APK and run unit tests
         working-directory: _src
