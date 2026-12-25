@@ -210,3 +210,28 @@ jobs:
           name: build-log
           path: build.log
           if-no-files-found: warn
+
+      # On failure, publish the error lines as annotations so they
+      # can be read without downloading the build-log artifact.
+      - name: Publish error lines
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import re
+          try:
+              lines = open('build.log', errors='replace').read().splitlines()
+          except FileNotFoundError:
+              lines = []
+          pat = re.compile(r'(^e: |error:|FAILED|FAILURE:|What went wrong|Execution failed|Unresolved reference|Cannot find symbol|Caused by:|BUILD FAILED)')
+          errs = [l.strip() for l in lines if pat.search(l)]
+          seen = []
+          for l in errs:
+              if l not in seen:
+                  seen.append(l)
+          if not seen:
+              seen = lines[-30:]
+          for i in range(0, min(len(seen), 60), 10):
+              chunk = '\n'.join(seen[i:i+10])
+              chunk = chunk.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::error title=WiStream build error::{chunk}')
+          PY
