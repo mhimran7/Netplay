@@ -149,11 +149,16 @@ jobs:
           ./tools/build_ffmpeg_legacy.sh 2>&1 | tee -a ../build.log
           ls -lh app/src/main/cpp/ffmpeg/*/lib/*.a | tee -a ../build.log
 
-      - name: Build debug APK and run unit tests
+      # Release APK is R8-minified + resource-shrunk (much
+      # smaller) and signed with the same fixed debug key,
+      # so it installs over the debug build keeping data.
+      # Debug APK stays as fallback with readable crashes.
+      - name: Build debug + release APK and run unit tests
         working-directory: _src
         run: |
           set -o pipefail
-          gradle assembleDebug testDebugUnitTest --stacktrace --no-daemon 2>&1 | tee -a ../build.log
+          gradle assembleDebug assembleRelease testDebugUnitTest --stacktrace --no-daemon 2>&1 | tee -a ../build.log
+          ls -lh app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk | tee -a ../build.log
 
       - name: Upload APK
         if: always()
@@ -161,6 +166,14 @@ jobs:
         with:
           name: app-debug-apk
           path: _src/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
+
+      - name: Upload release APK (smaller, install this)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
+          path: _src/app/build/outputs/apk/release/*.apk
           if-no-files-found: warn
 
       # Always upload the log, success or failure, so bugs are easy
