@@ -24,18 +24,24 @@ jobs:
             echo "----------------------------------------"
           } > build.log
 
-      # Source-push model: the full project source is at the
-      # repository root (no project ZIP anymore; an old
-      # WiStream.zip in the repo is ignored). The repo is
-      # text-only, so binary artwork and the fixed public
-      # debug key are generated/decoded here, before Gradle.
-      - name: Generate launcher/splash images and decode debug key
+      # ZIP model: the whole project is in WiStream.zip at the
+      # repository root (exact name). Extract it into a clean
+      # src/ folder so stale files can never linger, then build
+      # from there. google-services.json stays at the repo root,
+      # outside the ZIP, and is copied in below.
+      - name: Extract WiStream.zip
         run: |
           set -o pipefail
-          python3 -m pip install --quiet Pillow 2>&1 | tee -a build.log
-          python3 tools/generate_assets.py 2>&1 | tee -a build.log
-          grep -v '^#' debug.p12.base64.txt | base64 -d > debug.p12
-          ls -lh debug.p12 app/src/main/res/drawable-nodpi/ | tee -a build.log
+          if [ ! -f WiStream.zip ]; then
+            echo "::error::WiStream.zip not found at repository root (exact name required)"
+            exit 1
+          fi
+          rm -rf src
+          mkdir src
+          unzip -q WiStream.zip -d src
+          test -f src/settings.gradle.kts
+          test -f src/debug.p12
+          ls src | tee -a build.log
 
       # Cloud login/backup is optional at build time: if
       # google-services.json sits at the repository root, copy
@@ -45,7 +51,7 @@ jobs:
       - name: Copy google-services.json if present
         run: |
           if [ -f google-services.json ]; then
-            cp google-services.json app/google-services.json
+            cp google-services.json src/app/google-services.json
             echo "google-services.json found at repository root; Firebase enabled" | tee -a build.log
           else
             echo "No google-services.json at repository root; Firebase disabled, app runs offline until cloud setup" | tee -a build.log
@@ -106,7 +112,7 @@ jobs:
           else
             echo "SDK platform/build-tools/NDK/CMake already installed; skipping download." | tee -a build.log
           fi
-          echo "sdk.dir=$SDK_ROOT" > local.properties
+          echo "sdk.dir=$SDK_ROOT" > src/local.properties
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -145,7 +151,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          SHA1=$(keytool -list -v -keystore debug.p12 -storepass android -alias androiddebugkey 2>/dev/null | grep -E "SHA1:" | head -1 | sed 's/.*SHA1: *//')
+          SHA1=$(keytool -list -v -keystore src/debug.p12 -storepass android -alias androiddebugkey 2>/dev/null | grep -E "SHA1:" | head -1 | sed 's/.*SHA1: *//')
           echo "WiStream DEBUG SHA-1 (for Firebase): $SHA1" | tee -a build.log
           if [ -n "$WISTREAM_RELEASE_KEYSTORE" ]; then
             RSHA1=$(keytool -list -v -keystore "$WISTREAM_RELEASE_KEYSTORE" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | grep -E "SHA1:" | head -1 | sed 's/.*SHA1: *//')
@@ -157,15 +163,15 @@ jobs:
       - name: Cache minimal FFmpeg legacy build
         uses: actions/cache@v4
         with:
-          path: app/src/main/cpp/ffmpeg
-          key: ffmpeg-legacy-7.1.1-ndk27.1.12297006-${{ hashFiles('tools/build_ffmpeg_legacy.sh') }}
+          path: src/app/src/main/cpp/ffmpeg
+          key: ffmpeg-legacy-7.1.1-ndk27.1.12297006-${{ hashFiles('src/tools/build_ffmpeg_legacy.sh') }}
 
       - name: Build minimal FFmpeg legacy decoder
         run: |
           set -o pipefail
-          chmod +x tools/build_ffmpeg_legacy.sh
-          ./tools/build_ffmpeg_legacy.sh 2>&1 | tee -a build.log
-          ls -lh app/src/main/cpp/ffmpeg/*/lib/*.a | tee -a build.log
+          chmod +x src/tools/build_ffmpeg_legacy.sh
+          (cd src && ./tools/build_ffmpeg_legacy.sh) 2>&1 | tee -a build.log
+          ls -lh src/app/src/main/cpp/ffmpeg/*/lib/*.a | tee -a build.log
 
       # Release APK is R8-minified + resource-shrunk (much
       # smaller) and signed with the same fixed debug key,
@@ -174,15 +180,15 @@ jobs:
       - name: Build debug + release APK/AAB and run unit tests
         run: |
           set -o pipefail
-          gradle assembleDebug assembleRelease bundleRelease testDebugUnitTest --stacktrace --no-daemon 2>&1 | tee -a build.log
-          ls -lh app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab | tee -a build.log
+          (cd src && gradle assembleDebug assembleRelease bundleRelease testDebugUnitTest --stacktrace --no-daemon) 2>&1 | tee -a build.log
+          ls -lh src/app/build/outputs/apk/debug/*.apk src/app/build/outputs/apk/release/*.apk src/app/build/outputs/bundle/release/*.aab | tee -a build.log
 
       - name: Upload APK
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: src/app/build/outputs/apk/debug/*.apk
           if-no-files-found: warn
 
       - name: Upload release APK (smaller, install this)
@@ -190,7 +196,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: src/app/build/outputs/apk/release/*.apk
           if-no-files-found: warn
 
       - name: Upload release AAB (Play upload candidate)
@@ -198,7 +204,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: app-release-aab
-          path: app/build/outputs/bundle/release/*.aab
+          path: src/app/build/outputs/bundle/release/*.aab
           if-no-files-found: warn
 
       # Always upload the log, success or failure, so bugs are easy
