@@ -3683,7 +3683,7 @@ fun AboutScreen(onBack: () -> Unit) {
             LogoMark(84)
             WiStreamName(24.sp, Modifier.padding(top = 12.dp))
             Text(
-                "Version 1.0.6",
+                "Version 1.0.7",
                 color = TextMuted,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(top = 4.dp)

@@ -25,8 +25,8 @@ android {
         applicationId = "com.wistream.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 152
-        versionName = "1.0.6"
+        versionCode = 153
+        versionName = "1.0.7"
         // App UI is English only; strip library locales
         // (Firebase/Media3/Compose translations) from APK/AAB.
         resConfigs("en")

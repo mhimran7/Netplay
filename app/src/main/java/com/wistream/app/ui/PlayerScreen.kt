@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.os.Build
 import android.util.Rational
+import android.view.Surface
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -129,8 +130,19 @@ fun PlayerWindowEffects() {
         val activity = context as? Activity
         val previousOrientation = activity?.requestedOrientation
             ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        // Fixed landscape on the side the phone is already
+        // held (never SENSOR_LANDSCAPE: the sensor can flip
+        // between the two landscape sides mid-playback and
+        // on episode switch). Rotation 270 = reverse side.
+        @Suppress("DEPRECATION")
+        val rotation = activity?.windowManager
+            ?.defaultDisplay?.rotation
         activity?.requestedOrientation =
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            if (rotation == Surface.ROTATION_270) {
+                ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            }
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val previousBrightness =
             activity?.window?.attributes?.screenBrightness ?: -1f

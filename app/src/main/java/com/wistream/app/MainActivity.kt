@@ -672,7 +672,19 @@ private fun WiStreamRoot(repository: Repository) {
               previousStackSize.intValue = nav.stack.size
           }
           SmoothPage(
-              pageKey = current,
+              // Player destinations share one stable page key:
+              // keying by the destination itself (mediaId in
+              // it) recreated the whole page on every episode
+              // switch, disposing PlayerWindowEffects, which
+              // restored the old orientation and re-requested
+              // landscape -- the visible rotate/flip. Episode
+              // switches now only replace the keyed
+              // PlayerScreen inside; the lock is untouched.
+              pageKey = when (current) {
+                  is Destination.Player -> "player"
+                  is Destination.StreamPlayer -> "stream-player"
+                  else -> current
+              },
               forward = forward,
               // Video surface must appear instantly (alpha on a
               // SurfaceView can flash black); player controls
@@ -939,6 +951,7 @@ private fun WiStreamRoot(repository: Repository) {
                 }
 
                 is Destination.Player -> {
+                    PlayerWindowEffects()
                     val entry = library.firstOrNull { it.id == current.mediaId }
                     if (entry == null && !loaded) {
                         LoadingText()
@@ -973,11 +986,6 @@ private fun WiStreamRoot(repository: Repository) {
                                 }
                             ))
                         }
-                        // Orientation/immersive lock held
-                        // across episode switches (outside
-                        // the per-episode key): no rotate
-                        // flip while buffering/switching.
-                        PlayerWindowEffects()
                         key(entry.id) {
                             PlayerScreen(
                                 repository = repository,
@@ -1009,6 +1017,7 @@ private fun WiStreamRoot(repository: Repository) {
                 }
 
                 is Destination.StreamPlayer -> {
+                    PlayerWindowEffects()
                     val stream = (savedStreams + recentStreams)
                         .firstOrNull { it.id == current.streamId }
                     if (stream == null && !loaded) {
@@ -1016,7 +1025,6 @@ private fun WiStreamRoot(repository: Repository) {
                     } else if (stream == null) {
                         LaunchedEffect(Unit) { goBack() }
                     } else {
-                        PlayerWindowEffects()
                         key("stream-" + stream.id) {
                             PlayerScreen(
                                 repository = repository,
