@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.WiStream" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#12181A</item>
+        <item name="android:statusBarColor">#12181A</item>
+        <item name="android:navigationBarColor">#12181A</item>
+        <item name="android:colorAccent">#0B7A63</item>
+        <item name="android:windowSplashScreenBackground">#12181A</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/wistream_splash_logo</item>
+    </style>
+</resources>

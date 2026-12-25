@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WiStream plays from servers the USER adds (home LAN /
+     ISP FTP+HTTP directory servers). Those are plain HTTP
+     on arbitrary user-chosen hosts/IPs, so cleartext cannot
+     be scoped to a fixed domain list without breaking the
+     app's core function. The app itself ships no server
+     list and sends no account data over cleartext: login
+     and cloud backup use HTTPS (Firebase). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
