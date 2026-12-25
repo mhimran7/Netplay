@@ -1,0 +1,212 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Start build log
+        run: |
+          {
+            echo "WiStream build log"
+            echo "Date (UTC): $(date -u '+%Y-%m-%d %H:%M:%S')"
+            echo "Repository: $GITHUB_REPOSITORY"
+            echo "Commit: $GITHUB_SHA"
+            echo "Ref: $GITHUB_REF"
+            echo "----------------------------------------"
+          } > build.log
+
+      # Source-push model: the full project source is at the
+      # repository root (no project ZIP anymore; an old
+      # WiStream.zip in the repo is ignored). The repo is
+      # text-only, so binary artwork and the fixed public
+      # debug key are generated/decoded here, before Gradle.
+      - name: Generate launcher/splash images and decode debug key
+        run: |
+          set -o pipefail
+          python3 -m pip install --quiet Pillow 2>&1 | tee -a build.log
+          python3 tools/generate_assets.py 2>&1 | tee -a build.log
+          grep -v '^#' debug.p12.base64.txt | base64 -d > debug.p12
+          ls -lh debug.p12 app/src/main/res/drawable-nodpi/ | tee -a build.log
+
+      # Cloud login/backup is optional at build time: if
+      # google-services.json sits at the repository root, copy
+      # it into the app so login + cloud backup turn on.
+      # Without it the app builds offline with a "cloud not
+      # set up yet" login screen. See FIREBASE-SETUP.md.
+      - name: Copy google-services.json if present
+        run: |
+          if [ -f google-services.json ]; then
+            cp google-services.json app/google-services.json
+            echo "google-services.json found at repository root; Firebase enabled" | tee -a build.log
+          else
+            echo "No google-services.json at repository root; Firebase disabled, app runs offline until cloud setup" | tee -a build.log
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Do NOT use android-actions/setup-android here: v3 runs
+      # "sdkmanager tools", and the 'tools' package no longer exists
+      # in Google's repository, so the step fails before the build
+      # starts. The GitHub runner already has the Android SDK
+      # installed; use it directly, accept licences, and install
+      # only what is missing. (Same proven approach as HisabNest.)
+      - name: Accept Android SDK licences and install packages
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          if [ -z "$SDK_ROOT" ]; then
+            SDK_ROOT="/usr/local/lib/android/sdk"
+          fi
+          SDKMANAGER=""
+          for candidate in \
+            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager; do
+            if [ -x "$candidate" ]; then
+              SDKMANAGER="$candidate"
+              break
+            fi
+          done
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found under $SDK_ROOT"
+            exit 1
+          fi
+          echo "Using SDK at $SDK_ROOT" | tee -a build.log
+          echo "Using sdkmanager at $SDKMANAGER" | tee -a build.log
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
+          # The runner usually already has platform 36 + build-tools 36.
+          # Only download what is actually missing: sdkmanager's remote
+          # fetch has stalled silently on this repo twice (log ends right
+          # after "Fetch remote repository... 100%"), killing the build
+          # before Gradle starts. If a download is needed, cap it with a
+          # timeout and fail loudly instead of hanging.
+          MISSING=()
+          [ -d "$SDK_ROOT/platforms/android-36" ] || MISSING+=("platforms;android-36")
+          [ -d "$SDK_ROOT/build-tools/36.0.0" ] || MISSING+=("build-tools;36.0.0")
+          # NDK + CMake build the minimal FFmpeg legacy decoder.
+          # Package names contain ';' so they must stay quoted array
+          # elements; unquoted, bash splits them into commands.
+          [ -d "$SDK_ROOT/ndk/27.1.12297006" ] || MISSING+=("ndk;27.1.12297006")
+          [ -d "$SDK_ROOT/cmake/3.22.1" ] || MISSING+=("cmake;3.22.1")
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            echo "Installing missing SDK packages: ${MISSING[*]}" | tee -a build.log
+            set -o pipefail
+            timeout 600 bash -c 'yes | "$1" --sdk_root="$2" "${@:3}"' _ "$SDKMANAGER" "$SDK_ROOT" "${MISSING[@]}" 2>&1 | tee -a build.log
+          else
+            echo "SDK platform/build-tools/NDK/CMake already installed; skipping download." | tee -a build.log
+          fi
+          echo "sdk.dir=$SDK_ROOT" > local.properties
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      # Fixed debug signing key (debug.p12 in the project):
+      # print its SHA-1 so it can be pasted into Firebase
+      # (needed for Google sign-in). Same every build.
+      # Play release signing from secrets when present
+      # (KEYSTORE_BASE64/KEYSTORE_PASSWORD/KEY_ALIAS/
+      # KEY_PASSWORD). Without them release falls back to
+      # the fixed debug key so test installs keep working.
+      - name: Decode release keystore if secrets exist
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/wistream-upload.jks"
+            {
+              echo "WISTREAM_RELEASE_KEYSTORE=$RUNNER_TEMP/wistream-upload.jks"
+              echo "WISTREAM_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "WISTREAM_KEY_ALIAS=$KEY_ALIAS"
+              echo "WISTREAM_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Release signing: private upload key from secrets" | tee -a build.log
+          else
+            echo "Release signing: no secrets yet, fixed debug key fallback (NOT for Play upload)" | tee -a build.log
+          fi
+
+      - name: Print signing SHA-1 for Firebase
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          SHA1=$(keytool -list -v -keystore debug.p12 -storepass android -alias androiddebugkey 2>/dev/null | grep -E "SHA1:" | head -1 | sed 's/.*SHA1: *//')
+          echo "WiStream DEBUG SHA-1 (for Firebase): $SHA1" | tee -a build.log
+          if [ -n "$WISTREAM_RELEASE_KEYSTORE" ]; then
+            RSHA1=$(keytool -list -v -keystore "$WISTREAM_RELEASE_KEYSTORE" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | grep -E "SHA1:" | head -1 | sed 's/.*SHA1: *//')
+            echo "WiStream RELEASE SHA-1 (add to Firebase for Google login): $RSHA1" | tee -a build.log
+          fi
+
+      # Minimal FFmpeg (legacy decoders only) for old
+      # MPEG-4/DivX-era files; cached between builds.
+      - name: Cache minimal FFmpeg legacy build
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/cpp/ffmpeg
+          key: ffmpeg-legacy-7.1.1-ndk27.1.12297006-${{ hashFiles('tools/build_ffmpeg_legacy.sh') }}
+
+      - name: Build minimal FFmpeg legacy decoder
+        run: |
+          set -o pipefail
+          chmod +x tools/build_ffmpeg_legacy.sh
+          ./tools/build_ffmpeg_legacy.sh 2>&1 | tee -a build.log
+          ls -lh app/src/main/cpp/ffmpeg/*/lib/*.a | tee -a build.log
+
+      # Release APK is R8-minified + resource-shrunk (much
+      # smaller) and signed with the same fixed debug key,
+      # so it installs over the debug build keeping data.
+      # Debug APK stays as fallback with readable crashes.
+      - name: Build debug + release APK/AAB and run unit tests
+        run: |
+          set -o pipefail
+          gradle assembleDebug assembleRelease bundleRelease testDebugUnitTest --stacktrace --no-daemon 2>&1 | tee -a build.log
+          ls -lh app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab | tee -a build.log
+
+      - name: Upload APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
+
+      - name: Upload release APK (smaller, install this)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: warn
+
+      - name: Upload release AAB (Play upload candidate)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-aab
+          path: app/build/outputs/bundle/release/*.aab
+          if-no-files-found: warn
+
+      # Always upload the log, success or failure, so bugs are easy
+      # to find and the file can be sent back for diagnosis.
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: warn
